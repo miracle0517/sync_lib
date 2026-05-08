@@ -409,3 +409,45 @@ Pseudo insertion in worker:
     if dump_enabled:
         dump_worker_state(self, snapshot_dir)
 """
+
+
+
+def maybe_write_snapshot_control(scheduler, snapshot_root, threshold):
+    os.makedirs(snapshot_root, exist_ok=True)
+
+    should_dump = any(
+        req.num_computed_tokens >= threshold
+        for req in scheduler.running
+    )
+
+    control = {
+        "enabled": should_dump,
+        "action": "dump" if should_dump else "none",
+        "snapshot_id": "snapshot_000123",
+        "step": getattr(scheduler, "num_scheduler_steps", 0),
+    }
+
+    torch.save(control, os.path.join(snapshot_root, "control.pt"))
+
+    if should_dump:
+        dump_scheduler_state(
+            scheduler,
+            os.path.join(snapshot_root, control["snapshot_id"], "scheduler.pkl"),
+        )
+
+
+
+def read_snapshot_control(snapshot_root):
+    path = os.path.join(snapshot_root, "control.pt")
+    if not os.path.exists(path):
+        return {"enabled": False, "action": "none"}
+    return torch.load(path, map_location="cpu")
+
+
+control = read_snapshot_control(snapshot_root)
+
+if control["action"] == "dump":
+    dump_worker_state(
+        self,
+        os.path.join(snapshot_root, control["snapshot_id"]),
+    )
